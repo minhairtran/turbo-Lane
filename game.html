@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Turbo Lane</title>
+<style>
+  /* ===== Page & arcade frame ===== */
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    min-height:100vh; padding:8px;
+    display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at top,#1b2038 0%,#0a0c14 70%);
+    color:#fff; font-family:"Trebuchet MS","Segoe UI",Roboto,Arial,sans-serif;
+    -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent;
+  }
+  #frame{
+    --u:1; width:420px; background:#141826; border-radius:18px; overflow:hidden;
+    box-shadow:0 0 0 3px #2d3454, 0 0 40px rgba(80,120,255,.25), 0 24px 60px rgba(0,0,0,.6);
+  }
+
+  /* ===== HUD (top bar) ===== */
+  #hud{
+    display:flex; align-items:center; gap:8px; padding:6px 10px; min-height:50px;
+    background:linear-gradient(#1c2238,#141826); border-bottom:2px solid #2d3454;
+  }
+  .stat{display:flex; flex-direction:column; line-height:1.1; min-width:0}
+  .lbl{font-size:10px; letter-spacing:1px; color:#8f9ac4; font-weight:700}
+  .val{font-size:17px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap}
+  #hudScore{color:#ffe066}
+  .heart{color:#ff4d6d; font-size:16px; margin-right:1px}
+  .heart.lost{color:#3a3f5c}
+  .hud-buttons{margin-left:auto; display:flex; gap:6px}
+  .icon-btn{
+    width:34px; height:34px; border-radius:10px; border:2px solid #3a4470;
+    background:#212948; color:#fff; font-size:14px; cursor:pointer; touch-action:manipulation;
+  }
+  .icon-btn:hover{background:#2d3868}
+  .icon-btn:disabled{opacity:.35; cursor:default}
+
+  /* ===== Canvas & overlays ===== */
+  #stage{position:relative; line-height:0}
+  #game{display:block; background:#2b8f3e; touch-action:none}
+  .overlay{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:14px; padding:20px; text-align:center; line-height:1.3;
+    background:rgba(8,10,20,.78);
+  }
+  .hidden{display:none !important}
+  .title{
+    font-size:calc(var(--u) * 46px); font-weight:900; font-style:italic; letter-spacing:2px; line-height:1;
+    color:#ffe066; text-shadow:0 3px 0 #d6451f, 0 6px 0 #7a1f0a, 0 10px 24px rgba(0,0,0,.6);
+  }
+  .title.small{font-size:calc(var(--u) * 38px)}
+  .title.over{color:#ff6b6b; text-shadow:0 3px 0 #8f1d1d, 0 6px 0 #4a0d0d, 0 10px 24px rgba(0,0,0,.6)}
+  .hint{font-size:max(12px, calc(var(--u) * 15px)); color:#cdd5ff; display:flex; flex-direction:column; gap:8px}
+  kbd{
+    display:inline-block; min-width:1.7em; padding:.1em .45em; border-radius:6px;
+    background:#2a3158; border:1px solid #4a5590; border-bottom-width:3px;
+    font:inherit; font-weight:700; font-size:.92em; color:#fff;
+  }
+  .big-btn{
+    font:inherit; font-weight:900; letter-spacing:1px; color:#2a1600; cursor:pointer; border:0;
+    background:linear-gradient(#ffe066,#ffb703); border-radius:14px; padding:.7em 1.6em;
+    font-size:max(16px, calc(var(--u) * 22px)); touch-action:manipulation;
+    box-shadow:0 5px 0 #b86e00, 0 10px 20px rgba(0,0,0,.4);
+  }
+  .big-btn:active{transform:translateY(3px); box-shadow:0 2px 0 #b86e00}
+  .pulse{animation:pulse 1.2s ease-in-out infinite}
+  @keyframes pulse{50%{transform:scale(1.06)}}
+  .stats{
+    width:80%; display:flex; flex-direction:column; gap:6px; padding:12px 16px;
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.14); border-radius:14px;
+  }
+  .stats .row{display:flex; justify-content:space-between; font-size:max(14px, calc(var(--u) * 18px))}
+  .stats b{color:#ffe066; font-variant-numeric:tabular-nums}
+  .newbest{color:#7dffcf; font-weight:900; letter-spacing:2px; animation:pulse 1s ease-in-out infinite}
+
+  /* ===== On-screen Left / Right buttons ===== */
+  #controls{display:flex; gap:10px; padding:10px; background:#141826; border-top:2px solid #2d3454}
+  .ctl{
+    flex:1; height:60px; font:inherit; font-size:20px; font-weight:900; letter-spacing:1px; color:#fff;
+    background:linear-gradient(#3b4a8a,#27315c); border:2px solid #4a5aa8; border-radius:14px;
+    cursor:pointer; touch-action:manipulation; box-shadow:0 4px 0 #161b36;
+  }
+  .ctl:active{transform:translateY(3px); box-shadow:0 1px 0 #161b36; background:#4a5aa8}
+</style>
+</head>
+<body>
+
+<div id="frame">
+  <div id="hud">
+    <div class="stat"><span class="lbl">SCORE</span><span class="val" id="hudScore">0</span></div>
+    <div class="stat"><span class="lbl">BEST</span><span class="val" id="hudBest">0</span></div>
+    <div class="stat"><span class="lbl">LEVEL</span><span class="val" id="hudLevel">1</span></div>
+    <div class="stat"><span class="lbl">LIVES</span><span class="val" id="hudHearts"></span></div>
+    <div class="hud-buttons">
+      <button class="icon-btn" id="btnPause" aria-label="Pause or resume" title="Pause (P / Space)">&#10074;&#10074;</button>
+      <button class="icon-btn" id="btnMute" aria-label="Sound on or off" title="Sound (M)">&#128266;</button>
+    </div>
+  </div>
+
+  <div id="stage">
+    <canvas id="game"></canvas>
+
+    <div class="overlay" id="startScreen">
+      <div class="title">TURBO LANE</div>
+      <div class="hint">
+        <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>A</kbd> <kbd>D</kbd> &nbsp;switch lanes</p>
+        <p><kbd>P</kbd> or <kbd>Space</kbd> &nbsp;pause &nbsp;&middot;&nbsp; <kbd>Enter</kbd> &nbsp;start</p>
+        <p>Dodge the cars. Grab the gold coins!</p>
+      </div>
+      <button class="big-btn pulse" id="btnStart">START RACE</button>
+    </div>
+
+    <div class="overlay hidden" id="pauseScreen">
+      <div class="title small">PAUSED</div>
+      <button class="big-btn" id="btnResume">RESUME</button>
+      <div class="hint"><p>Press <kbd>P</kbd> or <kbd>Space</kbd> to resume</p></div>
+    </div>
+
+    <div class="overlay hidden" id="overScreen">
+      <div class="title small over">GAME OVER</div>
+      <div class="stats">
+        <div class="row"><span>Final Score</span><b id="overScore">0</b></div>
+        <div class="row"><span>Best Score</span><b id="overBest">0</b></div>
+        <div class="row"><span>Coins Collected</span><b id="overCoins">0</b></div>
+      </div>
+      <div class="newbest hidden" id="newBestTag">NEW BEST SCORE!</div>
+      <button class="big-btn pulse" id="btnAgain">PLAY AGAIN</button>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button class="ctl" id="btnLeft" aria-label="Move left">&#9664; LEFT</button>
+    <button class="ctl" id="btnRight" aria-label="Move right">RIGHT &#9654;</button>
+  </div>
+</div>
+
+<script>
+// ============================================================================
+//  TURBO LANE - a tiny top-down racing game.
+//  How to read this file: start at the EASY SETTINGS, then read the sections
+//  from top to bottom. Each section has a "// === NAME ===" header.
+// ============================================================================
+
+// === EASY SETTINGS (Edit these!) ===
+const SETTINGS = {
+  START_SPEED: 220,          // how fast the road scrolls at the start (pixels per second)
+  MAX_SPEED: 520,            // the fastest the game is allowed to get
+  SPEED_STEP: 30,            // extra speed gained every time you level up
+  START_LIVES: 3,            // hearts at the start of a race
+  COIN_POINTS: 10,           // points for each coin
+  PLAYER_COLOR: '#2ee6a6',   // your car (any hex color like '#ff0000')
+  ENEMY_COLORS: ['#ff4d4d', '#3d8bff', '#ff9f1c', '#a45cff', '#ff6fb5', '#eceff4'], // enemy car colors
+  LANE_COUNT: 3,             // number of lanes (3 is the design; 2 to 5 also work)
+
+  // A couple of bonus knobs:
+  POINTS_PER_LEVEL: 100,     // score needed for each new level
+  INVINCIBLE_SECONDS: 1.5    // blinking protection time after a crash
+};
+
+// === CONSTANTS & SETUP ===
+// Everything is drawn on a "logical" 420 x 680 canvas, then scaled to fit the screen.
+const W = 420, H = 680;
+const LANE_COUNT = Math.max(2, Math.min(5, Math.round(SETTINGS.LANE_COUNT) || 3));
+const START_LIVES = Math.max(1, Math.round(SETTINGS.START_LIVES) || 3);
+const START_SPEED = SETTINGS.START_SPEED;
+const MAX_SPEED = Math.max(SETTINGS.MAX_SPEED, SETTINGS.START_SPEED);
+const SPEED_STEP = SETTINGS.SPEED_STEP;
+const COIN_POINTS = SETTINGS.COIN_POINTS;
+const PLAYER_COLOR = SETTINGS.PLAYER_COLOR;
+const ENEMY_COLORS = (SETTINGS.ENEMY_COLORS && SETTINGS.ENEMY_COLORS.length) ? SETTINGS.ENEMY_COLORS : ['#ff4d4d'];
+const POINTS_PER_LEVEL = Math.max(1, SETTINGS.POINTS_PER_LEVEL || 100);
+const INVINCIBLE_SECONDS = SETTINGS.INVINCIBLE_SECONDS;
+
+const ROAD_LEFT = 60, ROAD_W = 300, ROAD_RIGHT = ROAD_LEFT + ROAD_W;
+const LANE_W = ROAD_W / LANE_COUNT;
+const CAR_W = 46, CAR_H = 84;                         // how big cars are DRAWN
+const HIT_W = CAR_W * 0.62, HIT_H = CAR_H * 0.78;     // smaller HITBOX = forgiving collisions
+const PLAYER_Y = H - 120;
+const SPAWN_Y = -CAR_H - 20;                          // just above the top of the screen
+const COIN_R = 15;
+const SCORE_PER_PIXEL = 0.025;                        // distance -> score (slow tick)
+const SCROLL_LOOP = 1600;                             // road scroll wraps here (divisible by 40, 80, 100, 800)
+const STORAGE_KEY = 'turboLaneBestScore';
+const TREE_X = [22, 30, 20, 28, 24, 32, 19, 27];
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const frame = document.getElementById('frame');
+const hudEl = document.getElementById('hud');
+const controlsEl = document.getElementById('controls');
+const elScore = document.getElementById('hudScore');
+const elBest = document.getElementById('hudBest');
+const elLevel = document.getElementById('hudLevel');
+const elHearts = document.getElementById('hudHearts');
+const btnPause = document.getElementById('btnPause');
+const btnMute = document.getElementById('btnMute');
+const btnLeft = document.getElementById('btnLeft');
+const btnRight = document.getElementById('btnRight');
+const btnStart = document.getElementById('btnStart');
+const btnResume = document.getElementById('btnResume');
+const btnAgain = document.getElementById('btnAgain');
+const startScreen = document.getElementById('startScreen');
+const pauseScreen = document.getElementById('pauseScreen');
+const overScreen = document.getElementById('overScreen');
+const overScore = document.getElementById('overScore');
+const overBest = document.getElementById('overBest');
+const overCoins = document.getElementById('overCoins');
+const newBestTag = document.getElementById('newBestTag');
+
+// Small helper functions used everywhere
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function randomRange(a, b) { return a + Math.random() * (b - a); }
+function pickRandom(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function laneCenter(i) { return ROAD_LEFT + LANE_W * (i + 0.5); }
+function shuffled(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+// Makes a color lighter (+) or darker (-). Works with '#rgb' and '#rrggbb'.
+function shade(hex, amt) {
+  let h = String(hex).replace('#', '');
+  if (h.length === 3) h = h.split('').map(function (c) { return c + c; }).join('');
+  const num = parseInt(h, 16);
+  if (h.length !== 6 || isNaN(num)) return hex;
+  const r = clamp((num >> 16) + amt, 0, 255);
+  const g = clamp(((num >> 8) & 255) + amt, 0, 255);
+  const b = clamp((num & 255) + amt, 0, 255);
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+
+// === GAME STATE ===
+// Everything that changes while you play lives in these variables.
+let state = 'start';          // 'start' | 'playing' | 'paused' | 'over'
+let score = 0;                // distance + coin bonuses (a decimal; we show Math.floor)
+let best = loadBest();        // best score saved in the browser
+let coinsCollected = 0;
+let lives = START_LIVES;
+let level = 1;
+let speed = START_SPEED;      // current road speed (pixels per second)
+let roadOffset = 0;           // how far the road has scrolled (makes the road move)
+let clock = 0;                // game time in seconds (used for spinning coins)
+let invincible = 0;           // seconds of crash protection left
+let shakeTime = 0;            // screen shake timer
+let flash = 0;                // red flash timer after a crash
+let spawnTimer = 0;           // countdown until the next wave of cars
+let lastOpenLanes = [];       // which lanes were open in the previous wave
+let newBestThisRun = false;
+let enemies = [];             // enemy cars   { lane, x, y, color, factor }
+let coins = [];               // gold coins   { lane, x, y, phase }
+let pops = [];                // floating text like "+10"
+let particles = [];           // sparks
+const player = { lane: 1, x: 0, y: PLAYER_Y, tilt: 0 };
+
+function loadBest() {
+  try { return parseInt(localStorage.getItem(STORAGE_KEY), 10) || 0; } catch (err) { return 0; }
+}
+function saveBest(v) {
+  try { localStorage.setItem(STORAGE_KEY, String(v)); } catch (err) { /* storage blocked: ignore */ }
+}
+
+// Put every variable back to its starting value (used by START and PLAY AGAIN)
+function resetGame() {
+  score = 0; coinsCollected = 0; level = 1;
+  lives = START_LIVES;
+  speed = START_SPEED;
+  invincible = 0; shakeTime = 0; flash = 0;
+  spawnTimer = 0.8;
+  enemies = []; coins = []; pops = []; particles = [];
+  player.lane = Math.floor(LANE_COUNT / 2);
+  player.x = laneCenter(player.lane);
+  player.tilt = 0;
+  lastOpenLanes = [player.lane];
+  newBestThisRun = false;
+}
+
+// Switch between start / playing / paused / over and show the right screen
+function setState(s) {
+  state = s;
+  startScreen.classList.toggle('hidden', s !== 'start');
+  pauseScreen.classList.toggle('hidden', s !== 'paused');
+  overScreen.classList.toggle('hidden', s !== 'over');
+  btnPause.innerHTML = (s === 'paused') ? '&#9654;' : '&#10074;&#10074;';
+  btnPause.disabled = (s === 'start' || s === 'over');
+}
+
+function startGame() {
+  if (state !== 'start' && state !== 'over') return;   // ignore double triggers
+  ensureAudio();
+  resetGame();
+  setState('playing');
+}
+
+function togglePause() {
+  if (state === 'playing') setState('paused');
+  else if (state === 'paused') setState('playing');
+}
+
+function gameOver() {
+  const finalScore = Math.floor(score);
+  newBestThisRun = finalScore > best;
+  if (newBestThisRun) { best = finalScore; saveBest(best); }
+  overScore.textContent = finalScore;
+  overBest.textContent = best;
+  overCoins.textContent = coinsCollected;
+  newBestTag.classList.toggle('hidden', !newBestThisRun);
+  setState('over');
+  playGameOver();
+}
+
+// === SOUND ===
+// Sounds are made with the Web Audio API (no audio files!). The AudioContext is
+// only created after the first click or key press, because browsers require that.
+let audioCtx = null;
+let muted = false;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    } catch (err) { audioCtx = null; }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+// Plays one beep: frequency, delay, length, wave shape, volume, optional end pitch
+function playTone(freq, delay, duration, type, volume, endFreq) {
+  if (!audioCtx || muted) return;
+  const t = audioCtx.currentTime + delay;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type || 'sine';
+  osc.frequency.setValueAtTime(freq, t);
+  if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + duration);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(volume, t + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(t);
+  osc.stop(t + duration + 0.05);
+}
+
+// A short burst of fading noise (used for the crash "thud")
+function playNoise(duration, volume) {
+  if (!audioCtx || muted) return;
+  const len = Math.floor(audioCtx.sampleRate * duration);
+  const buffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 600;
+  const gain = audioCtx.createGain();
+  gain.gain.value = volume;
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  src.start();
+}
+
+function playCoin() {
+  playTone(988, 0, 0.09, 'sine', 0.12);
+  playTone(1319, 0.08, 0.2, 'sine', 0.12);
+}
+function playCrash() {
+  playTone(150, 0, 0.3, 'sawtooth', 0.16, 40);
+  playNoise(0.25, 0.25);
+}
+function playLevelUp() {
+  playTone(523, 0, 0.12, 'triangle', 0.12);
+  playTone(659, 0.08, 0.12, 'triangle', 0.12);
+  playTone(784, 0.16, 0.2, 'triangle', 0.12);
+}
+function playGameOver() {
+  playTone(392, 0.35, 0.25, 'triangle', 0.15);
+  playTone(330, 0.55, 0.25, 'triangle', 0.15);
+  playTone(262, 0.75, 0.25, 'triangle', 0.15);
+  playTone(196, 0.95, 0.5, 'triangle', 0.15);
+}
+
+function toggleMute() {
+  muted = !muted;
+  btnMute.innerHTML = muted ? '&#128263;' : '&#128266;';
+}
+
+// === INPUT ===
+// Move one lane left (-1) or right (+1). The car then glides there in update().
+function moveLane(dir) {
+  if (state !== 'playing') return;
+  player.lane = clamp(player.lane + dir, 0, LANE_COUNT - 1);
+}
+
+window.addEventListener('keydown', function (e) {
+  ensureAudio();                                    // first key press unlocks sound
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = (e.key && e.key.length === 1) ? e.key.toLowerCase() : e.key;
+  if (k === 'ArrowLeft' || k === 'a') {
+    e.preventDefault(); if (!e.repeat) moveLane(-1);
+  } else if (k === 'ArrowRight' || k === 'd') {
+    e.preventDefault(); if (!e.repeat) moveLane(1);
+  } else if (k === 'p' || k === ' ') {
+    e.preventDefault(); if (!e.repeat) togglePause();
+  } else if (k === 'Enter') {
+    e.preventDefault();
+    if (!e.repeat) {
+      if (state === 'start' || state === 'over') startGame();
+      else if (state === 'paused') togglePause();
+    }
+  } else if (k === 'm') {
+    if (!e.repeat) toggleMute();
+  } else if (k === 'ArrowUp' || k === 'ArrowDown') {
+    e.preventDefault();                              // keep the page from scrolling
+  }
+});
+window.addEventListener('keyup', function (e) {
+  if (e.key === ' ' || e.key === 'Enter') e.preventDefault();
+});
+
+// On-screen buttons (work with mouse and touch)
+function bindLaneButton(btn, dir) {
+  btn.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    ensureAudio();
+    moveLane(dir);
+  });
+}
+bindLaneButton(btnLeft, -1);
+bindLaneButton(btnRight, 1);
+
+// Tap the left or right half of the road to switch lanes
+canvas.addEventListener('pointerdown', function (e) {
+  ensureAudio();
+  if (state !== 'playing') return;
+  const rect = canvas.getBoundingClientRect();
+  moveLane((e.clientX - rect.left) < rect.width / 2 ? -1 : 1);
+});
+
+btnStart.addEventListener('click', function () { ensureAudio(); startGame(); btnStart.blur(); });
+btnAgain.addEventListener('click', function () { ensureAudio(); startGame(); btnAgain.blur(); });
+btnResume.addEventListener('click', function () { togglePause(); btnResume.blur(); });
+btnPause.addEventListener('click', function () { ensureAudio(); togglePause(); btnPause.blur(); });
+btnMute.addEventListener('click', function () { ensureAudio(); toggleMute(); btnMute.blur(); });
+
+// If you switch to another tab, pause automatically
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden && state === 'playing') setState('paused');
+});
+
+// === SPAWNING ===
+// Enemies come in "waves" (a row of cars). THE FAIRNESS RULE: every wave leaves
+// at least one lane open, so you can always escape. We also make sure an open
+// lane is next to an open lane of the previous wave, so there is always a path.
+function chooseOpenLanes(count) {
+  const all = [];
+  for (let i = 0; i < LANE_COUNT; i++) all.push(i);
+  for (let tries = 0; tries < 30; tries++) {
+    const open = shuffled(all).slice(0, count);
+    const reachable = open.some(function (l) {
+      return lastOpenLanes.some(function (p) { return Math.abs(l - p) <= 1; });
+    });
+    if (reachable) return open;
+  }
+  // Fallback: keep the previous open lane open, then fill up to the count
+  const open = [lastOpenLanes[0]];
+  for (let i = 0; i < all.length; i++) {
+    if (open.length < count && open.indexOf(all[i]) === -1) open.push(all[i]);
+  }
+  return open;
+}
+
+function spawnWave() {
+  // More cars per wave as the level goes up
+  const chanceOfExtra = Math.min(0.75, 0.25 + level * 0.05);
+  let enemyCount = 1;
+  if (Math.random() < chanceOfExtra) enemyCount++;
+  if (LANE_COUNT > 3 && Math.random() < chanceOfExtra * 0.6) enemyCount++;
+  enemyCount = Math.min(enemyCount, LANE_COUNT - 1);          // FAIRNESS RULE: never fill every lane
+
+  const open = chooseOpenLanes(LANE_COUNT - enemyCount);
+  const waveFactor = randomRange(0.6, 0.84);                  // how fast this wave drives (varied speeds)
+
+  for (let lane = 0; lane < LANE_COUNT; lane++) {
+    if (open.indexOf(lane) !== -1) continue;                  // keep this lane open
+    enemies.push({
+      lane: lane,
+      x: laneCenter(lane),
+      y: SPAWN_Y,
+      color: pickRandom(ENEMY_COLORS),
+      factor: waveFactor + randomRange(-0.025, 0.025)         // 1.0 = same speed as the road
+    });
+  }
+
+  if (Math.random() < 0.65) spawnCoinTrail(open);             // coins only appear in open lanes
+  lastOpenLanes = open;
+}
+
+function spawnCoinTrail(openLanes) {
+  // Skip lanes that already have a car just below the spawn point
+  const candidates = openLanes.filter(function (lane) {
+    return !enemies.some(function (e) { return e.lane === lane && e.y < SPAWN_Y + 330; });
+  });
+  if (!candidates.length) return;
+  const lane = pickRandom(candidates);
+  const count = 1 + Math.floor(Math.random() * 3);            // 1 to 3 coins in a line
+  for (let i = 0; i < count; i++) {
+    coins.push({ lane: lane, x: laneCenter(lane), y: SPAWN_Y - i * 55, phase: Math.random() * Math.PI * 2 });
+  }
+}
+
+// How long to wait before the next wave (gaps shrink a little each level)
+function nextWaveDelay() {
+  const baseGap = Math.max(220, 270 - (level - 1) * 5);
+  const gapPixels = randomRange(baseGap, baseGap + 120);
+  return gapPixels / (speed * 0.72);
+}
+
+// === UPDATE ===
+function update(dt) {
+  clock += dt;
+
+  // Difficulty: speed rises smoothly toward the target for the current level
+  const targetSpeed = Math.min(MAX_SPEED, START_SPEED + (level - 1) * SPEED_STEP);
+  speed += (targetSpeed - speed) * (1 - Math.exp(-dt * 2.5));
+  roadOffset = (roadOffset + speed * dt) % SCROLL_LOOP;
+
+  // Score ticks up slowly with distance survived
+  score += speed * dt * SCORE_PER_PIXEL;
+  checkLevelUp();
+
+  // Player glides toward the middle of the chosen lane (snappy lerp)
+  const targetX = laneCenter(player.lane);
+  player.x += (targetX - player.x) * (1 - Math.exp(-dt * 18));
+  player.tilt = clamp((targetX - player.x) / LANE_W, -1, 1) * 0.22;   // lean into the turn
+  if (invincible > 0) invincible = Math.max(0, invincible - dt);
+
+  // Time for another wave of cars?
+  spawnTimer -= dt;
+  if (spawnTimer <= 0) {
+    spawnWave();
+    spawnTimer = nextWaveDelay();
+  }
+
+  moveObjects(dt);
+  checkCollisions();
+  updateEffects(dt);
+}
+
+function checkLevelUp() {
+  const newLevel = 1 + Math.floor(score / POINTS_PER_LEVEL);
+  if (newLevel > level) {
+    level = newLevel;
+    playLevelUp();
+    addPop(W / 2, 230, 'LEVEL ' + level + '!', '#7dffcf', 30, 1.3, -15);
+  }
+}
+
+function moveObjects(dt) {
+  // Enemies drive forward a bit slower than the road scrolls, so they drift down the screen
+  for (let i = 0; i < enemies.length; i++) enemies[i].y += speed * enemies[i].factor * dt;
+
+  // Cars in the same lane never drive through each other: a fast car catches up and follows
+  const minGap = CAR_H + 28;
+  for (let i = 0; i < enemies.length; i++) {
+    for (let j = 0; j < enemies.length; j++) {
+      const a = enemies[i], b = enemies[j];
+      if (a === b || a.lane !== b.lane) continue;
+      if (b.y > a.y && b.y - a.y < minGap) { a.y = b.y - minGap; a.factor = b.factor; }
+    }
+  }
+
+  // Coins sit still on the road (they move at road speed)
+  for (let i = 0; i < coins.length; i++) coins[i].y += speed * dt;
+
+  // A coin that ends up under a car disappears quietly (the car "picked it up")
+  coins = coins.filter(function (c) {
+    return !enemies.some(function (e) { return e.lane === c.lane && Math.abs(e.y - c.y) < CAR_H / 2 + COIN_R; });
+  });
+
+  // Remove things that left the bottom of the screen
+  enemies = enemies.filter(function (e) { return e.y < H + CAR_H; });
+  coins = coins.filter(function (c) { return c.y < H + 40; });
+}
+
+function addPop(x, y, text, color, size, life, vy) {
+  pops.push({ x: x, y: y, text: text, color: color, size: size, life: life, age: 0, vy: vy });
+}
+
+function burst(x, y, colors, count, power) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const v = randomRange(power * 0.3, power);
+    particles.push({
+      x: x, y: y, vx: Math.cos(angle) * v, vy: Math.sin(angle) * v,
+      life: 0, max: randomRange(0.3, 0.7), size: randomRange(2, 5), color: pickRandom(colors)
+    });
+  }
+}
+
+function updateEffects(dt) {
+  for (let i = 0; i < pops.length; i++) { pops[i].age += dt; pops[i].y += pops[i].vy * dt; }
+  pops = pops.filter(function (p) { return p.age < p.life; });
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt;
+  }
+  particles = particles.filter(function (p) { return p.life < p.max; });
+  if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+  if (flash > 0) flash = Math.max(0, flash - dt);
+}
+
+// === COLLISION ===
+// Box-vs-box test: are the two rectangles overlapping?
+function boxesOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
+  return Math.abs(ax - bx) < (aw + bw) / 2 && Math.abs(ay - by) < (ah + bh) / 2;
+}
+
+function checkCollisions() {
+  // Coins first
+  for (let i = coins.length - 1; i >= 0; i--) {
+    const c = coins[i];
+    if (boxesOverlap(player.x, player.y, HIT_W + 8, HIT_H, c.x, c.y, COIN_R * 2, COIN_R * 2)) {
+      coins.splice(i, 1);
+      collectCoin(c);
+    }
+  }
+  // Enemy cars (ignored while blinking/invincible). Hitboxes are smaller than the drawn cars.
+  if (invincible > 0) return;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (boxesOverlap(player.x, player.y, HIT_W, HIT_H, e.x, e.y, HIT_W, HIT_H)) {
+      enemies.splice(i, 1);          // remove the car we hit
+      crash(e);
+      break;
+    }
+  }
+}
+
+function collectCoin(c) {
+  score += COIN_POINTS;
+  coinsCollected++;
+  addPop(c.x, c.y - 12, '+' + COIN_POINTS, '#ffe066', 22, 0.9, -60);
+  burst(c.x, c.y, ['#ffe066', '#fff3a8', '#ffb703'], 8, 140);
+  playCoin();
+  checkLevelUp();
+}
+
+function crash(e) {
+  lives = Math.max(0, lives - 1);
+  shakeTime = 0.35;
+  flash = 0.3;
+  burst(e.x, e.y, ['#ff9f1c', '#ffe066', '#ff4d4d', '#ffffff'], 22, 260);
+  playCrash();
+  if (lives <= 0) gameOver();
+  else invincible = INVINCIBLE_SECONDS;   // blink for a moment
+}
+
+// === DRAW ===
+// A rounded rectangle path (we use it for all the car parts)
+function rr(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// Draws one car centered at (cx, cy). The front of the car points UP.
+function drawCar(cx, cy, color, tilt, isPlayer) {
+  const w = CAR_W, h = CAR_H;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(tilt);
+
+  // Headlight beam (player only)
+  if (isPlayer) {
+    const beam = ctx.createLinearGradient(0, -h / 2, 0, -h / 2 - 110);
+    beam.addColorStop(0, 'rgba(255,250,200,0.28)');
+    beam.addColorStop(1, 'rgba(255,250,200,0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(-w / 2 + 6, -h / 2 + 3);
+    ctx.lineTo(-w / 2 - 14, -h / 2 - 110);
+    ctx.lineTo(w / 2 + 14, -h / 2 - 110);
+    ctx.lineTo(w / 2 - 6, -h / 2 + 3);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  rr(-w / 2 + 3, -h / 2 + 5, w, h, 13); ctx.fill();
+
+  // Wheels (4 dark rounded rectangles poking out of the body)
+  ctx.fillStyle = '#14161b';
+  const wy = h * 0.27;
+  rr(-w / 2 - 3, -wy - 9, 9, 18, 3); ctx.fill();
+  rr(w / 2 - 6, -wy - 9, 9, 18, 3); ctx.fill();
+  rr(-w / 2 - 3, wy - 9, 9, 18, 3); ctx.fill();
+  rr(w / 2 - 6, wy - 9, 9, 18, 3); ctx.fill();
+
+  // Body (a gradient makes it look rounded)
+  const bodyGrad = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+  bodyGrad.addColorStop(0, shade(color, -35));
+  bodyGrad.addColorStop(0.5, shade(color, 20));
+  bodyGrad.addColorStop(1, shade(color, -35));
+  ctx.fillStyle = bodyGrad;
+  rr(-w / 2, -h / 2, w, h, 14); ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+  ctx.stroke();
+
+  // Side mirrors
+  ctx.fillStyle = shade(color, -35);
+  rr(-w / 2 - 4, -h * 0.16, 5, 8, 2); ctx.fill();
+  rr(w / 2 - 1, -h * 0.16, 5, 8, 2); ctx.fill();
+
+  // Racing stripes (player only)
+  if (isPlayer) {
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillRect(-6, -h / 2 + 2, 4, h - 4);
+    ctx.fillRect(2, -h / 2 + 2, 4, h - 4);
+  }
+
+  // Hood shine
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  rr(-w / 2 + 6, -h / 2 + 4, w - 12, h * 0.2, 8); ctx.fill();
+
+  // Windshield
+  const glass = ctx.createLinearGradient(0, -h * 0.2, 0, -h * 0.04);
+  glass.addColorStop(0, '#35557a');
+  glass.addColorStop(1, '#16263a');
+  ctx.fillStyle = glass;
+  rr(-w / 2 + 6, -h * 0.2, w - 12, h * 0.16, 5); ctx.fill();
+
+  // Roof
+  ctx.fillStyle = shade(color, -22);
+  rr(-w / 2 + 7, -h * 0.02, w - 14, h * 0.24, 7); ctx.fill();
+
+  // Rear window
+  ctx.fillStyle = '#16263a';
+  rr(-w / 2 + 8, h * 0.24, w - 16, h * 0.1, 4); ctx.fill();
+
+  // Headlights (front = top)
+  ctx.fillStyle = '#fff6a8';
+  rr(-w / 2 + 4, -h / 2 + 2, 10, 6, 3); ctx.fill();
+  rr(w / 2 - 14, -h / 2 + 2, 10, 6, 3); ctx.fill();
+
+  // Brake lights (back = bottom)
+  ctx.fillStyle = '#ff2d2d';
+  rr(-w / 2 + 4, h / 2 - 8, 11, 5, 2); ctx.fill();
+  rr(w / 2 - 15, h / 2 - 8, 11, 5, 2); ctx.fill();
+
+  ctx.restore();
+}
+
+function drawBackground() {
+  // Scrolling grass stripes (two shades of green)
+  const off = roadOffset % 160;
+  for (let i = 0; i < 11; i++) {
+    const y = -160 + off + i * 80;
+    ctx.fillStyle = (i % 2 === 0) ? '#2f9e44' : '#2a8c3d';
+    ctx.fillRect(-30, y, W + 60, 80.5);
+  }
+  // Roadside trees
+  for (let i = 0; i < 8; i++) {
+    const r = 11 + (i % 3) * 1.5;
+    drawTree(TREE_X[i], ((i * 100 + roadOffset) % 800) - 50, r);
+    drawTree(W - TREE_X[(i + 3) % 8], ((i * 100 + 50 + roadOffset) % 800) - 50, r);
+  }
+}
+
+function drawTree(x, y, r) {
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath(); ctx.arc(x + 3, y + 4, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1d6b30';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2e8f45';
+  ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.6, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawRoad() {
+  const off80 = roadOffset % 80;
+
+  // Asphalt
+  ctx.fillStyle = '#3a3e49';
+  ctx.fillRect(ROAD_LEFT, -30, ROAD_W, H + 60);
+
+  // Faint tyre tracks in every lane
+  ctx.fillStyle = 'rgba(0,0,0,0.07)';
+  for (let i = 0; i < LANE_COUNT; i++) {
+    const cx = laneCenter(i);
+    ctx.fillRect(cx - 22, -30, 10, H + 60);
+    ctx.fillRect(cx + 12, -30, 10, H + 60);
+  }
+
+  // Rumble strips: red / white blocks on both edges, scrolling with the road
+  for (let i = 0; i < 20; i++) {
+    const y = -80 + off80 + i * 40;
+    ctx.fillStyle = (i % 2 === 0) ? '#e63946' : '#f5f5f5';
+    ctx.fillRect(ROAD_LEFT - 12, y, 12, 40.5);
+    ctx.fillRect(ROAD_RIGHT, y, 12, 40.5);
+  }
+
+  // Solid white edge lines
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillRect(ROAD_LEFT + 2, -30, 3, H + 60);
+  ctx.fillRect(ROAD_RIGHT - 5, -30, 3, H + 60);
+
+  // Dashed white lane markings
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (let l = 1; l < LANE_COUNT; l++) {
+    const x = ROAD_LEFT + l * LANE_W;
+    for (let k = 0; k < 11; k++) {
+      ctx.fillRect(x - 3, -80 + off80 + k * 80, 6, 40);
+    }
+  }
+}
+
+function drawCoins() {
+  for (let i = 0; i < coins.length; i++) {
+    const c = coins[i];
+    const spin = Math.abs(Math.cos(clock * 4 + c.phase));       // squash sideways = spinning
+    const scaleX = 0.18 + 0.82 * spin;
+    const pulse = 1 + 0.06 * Math.sin(clock * 8 + c.phase);     // gentle size pulse
+
+    // Soft glow
+    ctx.fillStyle = 'rgba(255,215,0,' + (0.16 + 0.08 * Math.sin(clock * 6 + c.phase)).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(c.x, c.y, COIN_R * 1.7 * pulse, 0, Math.PI * 2); ctx.fill();
+
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.scale(scaleX * pulse, pulse);
+    ctx.beginPath(); ctx.arc(0, 0, COIN_R, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffd23f'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#d99a00'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, COIN_R * 0.62, 0, Math.PI * 2);
+    ctx.lineWidth = 2; ctx.strokeStyle = '#f5a800'; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath(); ctx.ellipse(-COIN_R * 0.3, -COIN_R * 0.35, COIN_R * 0.18, COIN_R * 0.32, 0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawEnemies() {
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    drawCar(e.x, e.y, e.color, 0, false);
+  }
+}
+
+function drawPlayer() {
+  // While invincible, blink by switching between faint and solid
+  const faint = invincible > 0 && Math.floor(invincible * 10) % 2 === 0;
+  ctx.globalAlpha = faint ? 0.3 : 1;
+  drawCar(player.x, player.y, PLAYER_COLOR, player.tilt, true);
+  ctx.globalAlpha = 1;
+}
+
+function drawParticles() {
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    ctx.globalAlpha = clamp(1 - p.life / p.max, 0, 1);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPops() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < pops.length; i++) {
+    const p = pops[i];
+    const t = p.age / p.life;
+    ctx.globalAlpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;       // fade out at the end
+    const grow = 1 + 0.35 * Math.max(0, 1 - t * 5);            // little "pop" at the start
+    ctx.font = 'bold ' + Math.round(p.size * grow) + 'px "Trebuchet MS", Arial, sans-serif';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.strokeText(p.text, p.x, p.y);
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, p.x, p.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function draw() {
+  // Scale logical 420x680 coordinates to the real (sharp) canvas size
+  ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+  ctx.save();
+  if (shakeTime > 0) {                                         // screen shake after a crash
+    const m = 9 * (shakeTime / 0.35);
+    ctx.translate(Math.sin(shakeTime * 90) * m, Math.cos(shakeTime * 75) * m);
+  }
+  drawBackground();
+  drawRoad();
+  drawCoins();
+  drawEnemies();
+  drawPlayer();
+  drawParticles();
+  drawPops();
+  ctx.restore();
+
+  if (flash > 0) {                                             // red flash on crash
+    ctx.fillStyle = 'rgba(255,40,40,' + ((flash / 0.3) * 0.35).toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+// --- HUD (the bar above the canvas is plain HTML; we only update changed values) ---
+const hudCache = {};
+function setText(el, key, value) {
+  if (hudCache[key] !== value) { hudCache[key] = value; el.textContent = value; }
+}
+function updateHud() {
+  const shown = Math.floor(score);
+  setText(elScore, 's', shown);
+  setText(elBest, 'b', Math.max(best, shown));
+  setText(elLevel, 'l', level);
+  if (hudCache.lives !== lives) {
+    hudCache.lives = lives;
+    let html = '';
+    for (let i = 0; i < START_LIVES; i++) {
+      html += '<span class="heart' + (i < lives ? '' : ' lost') + '">&#9829;</span>';
+    }
+    elHearts.innerHTML = html;
+  }
+}
+
+// Fit the canvas to the window while staying crisp on high-DPI screens
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const reserved = hudEl.offsetHeight + controlsEl.offsetHeight + 28;
+  const availW = window.innerWidth - 16;
+  const availH = window.innerHeight - reserved - 16;
+  const scale = Math.max(0.6, Math.min(availW / W, availH / H, 1.5));
+  const cssW = Math.floor(W * scale);
+  const cssH = Math.floor(H * scale);
+  frame.style.width = cssW + 'px';
+  frame.style.setProperty('--u', scale.toFixed(3));
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', resize);
+
+// === MAIN LOOP ===
+let lastTime = 0;
+
+function loop(now) {
+  // deltaTime = seconds since the last frame, clamped so a hidden tab can't cause a giant jump
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  if (state === 'playing') {
+    update(dt);
+  } else if (state === 'start') {
+    roadOffset = (roadOffset + 140 * dt) % SCROLL_LOOP;        // road scrolls gently behind the title
+  } else if (state === 'over') {
+    updateEffects(dt);                                         // let sparks and shake finish
+  }
+
+  draw();
+  updateHud();
+  requestAnimationFrame(loop);
+}
+
+// Get everything ready and start the loop
+resize();
+resetGame();
+setState('start');
+updateHud();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
